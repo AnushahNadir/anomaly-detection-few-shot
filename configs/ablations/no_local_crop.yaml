@@ -1,0 +1,10 @@
+# Ablation (iv): Full model but SSL trained with standard SimCLR crops (scale 0.2–1.0)
+# Tests whether tight local crops (0.1–0.4) specifically contribute vs. standard crops
+# ssl_pretrain.yaml crop_scale must be changed to 0.2–1.0 for this checkpoint
+seed: 42
+fold: 0
+model:
+  use_film_head: true
+  use_task_encoder: true
+  ssl_finetuned: true
+  local_crop_ssl: false   # points to standard-crop SSL checkpoint (not local-crop one)

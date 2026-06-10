@@ -1,0 +1,49 @@
+seed: 42
+fold: 0                  # 0=FoldA, 1=FoldB, 2=FoldC
+n_episodes: 50000
+grad_accum_steps: 4      # sequential forward passes + accumulation (avoids per-sample FiLM indexing)
+lr: 3.0e-4
+weight_decay: 1.0e-4
+k_support_choices: [1, 2, 5]   # sampled per episode; K=1 during training → matches 1-shot eval
+n_query: 8               # query images per episode (50% normal, 50% synthetic)
+
+# BCE pos_weight = (1-r)/r where r ≈ 2.5% (5% anomalous pixels × 50% anomalous-image fraction)
+# CONSTANT — never computed from live batch (r=0 → div-by-zero when all-normal queries)
+pos_weight: 39.0
+pixel_bce_weight: 1.0
+image_bce_weight: 0.5
+
+checkpoint_dir: checkpoints/meta
+checkpoint_every: 5000
+
+# Model selection rule (stated before training):
+#   Always report FINAL checkpoint (episode 50000).
+#   val_categories used for sanity monitoring only — NEVER for checkpoint selection.
+#   Best-on-test-fold checkpoint selection = test leakage.
+val_categories: ["hazelnut", "leather", "wood"]   # one per fold (indices 0,1,2)
+
+model:
+  seed: 42
+  input_size: 224
+  use_film_head: true
+  use_task_encoder: true
+  ssl_finetuned: true
+  local_crop_ssl: true
+  a_init: 0.541    # softplus(0.541) ≈ 1.0 — initialise a > 0 to prevent score ranking flip
+  b_init: 0.0
+
+  task_encoder:
+    input_dim: 3072    # 2 * (512+1024) after mean+var concat
+    hidden_dim: 512
+    embed_dim: 256
+
+  film_head:
+    in_channels: 1536
+    channels: [512, 256, 128]
+    task_embed_dim: 256
+    spatial_size: 28
+
+  backbone:
+    arch: wide_resnet50_2
+    weights: Wide_ResNet50_2_Weights.IMAGENET1K_V1
+    freeze_after_ssl: true

@@ -1,0 +1,17 @@
+seed: 42
+batch_size: 256        # NT-Xent quality is strongly batch-size dependent; document this
+epochs: 50
+lr: 3.0e-4
+weight_decay: 1.0e-4
+temperature: 0.07
+crop_scale_min: 0.1   # tight local crops — forces local feature learning
+crop_scale_max: 0.4
+input_size: 224
+cutpaste_weight: 0.5   # weight of auxiliary CutPaste BCE relative to NT-Xent
+projection_dim: 128
+checkpoint_dir: checkpoints/ssl
+
+backbone:
+  arch: wide_resnet50_2
+  weights: Wide_ResNet50_2_Weights.IMAGENET1K_V1
+  freeze_after_ssl: true

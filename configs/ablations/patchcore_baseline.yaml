@@ -1,0 +1,12 @@
+# Ablation (i): PatchCore-equivalent internal baseline
+# use_film_head=False → spatial backbone features (layer2+layer3 at 28×28) straight to prototype bank
+# NO GAP — GAP destroys spatial prototype scoring and kills AUPRO comparability with full model
+# use_task_encoder=False → no task conditioning
+# No meta-training needed; run with pure ImageNet backbone for fair comparison
+seed: 42
+fold: 0
+model:
+  use_film_head: false        # spatial backbone features directly to prototype bank (no GAP)
+  use_task_encoder: false     # z = zeros constant
+  ssl_finetuned: false
+  local_crop_ssl: false

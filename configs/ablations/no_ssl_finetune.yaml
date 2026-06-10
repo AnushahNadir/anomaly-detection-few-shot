@@ -1,0 +1,11 @@
+# Ablation (iii): Full model architecture but pure ImageNet backbone (no SSL fine-tuning)
+# Tests whether local-patch SSL fine-tuning contributes beyond ImageNet features
+# Note: SSL "local-preserving" contribution lives in layer3 only (layer2 = pure ImageNet).
+#   If ablation shows weak SSL gains, try unfreezing layer2 in ssl_pretrain.yaml.
+seed: 42
+fold: 0
+model:
+  use_film_head: true
+  use_task_encoder: true
+  ssl_finetuned: false    # load pure ImageNet weights, skip SSL checkpoint
+  local_crop_ssl: false

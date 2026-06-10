@@ -1,0 +1,9 @@
+# Ablation (ii): FiLM head present but task-blind (z = zeros)
+# Tests whether FiLM head alone helps without task awareness from the encoder
+seed: 42
+fold: 0
+model:
+  use_film_head: true
+  use_task_encoder: false    # z = zeros; FiLM layers receive no task information
+  ssl_finetuned: true
+  local_crop_ssl: true
