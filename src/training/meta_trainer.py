@@ -40,7 +40,7 @@ def train_meta(cfg: MetaConfig, data_root: str,
     model = AnomalyDetector(cfg.model).to(device)
 
     if backbone_checkpoint:
-        ckpt = torch.load(backbone_checkpoint, map_location=device)
+        ckpt = torch.load(backbone_checkpoint, map_location=device, weights_only=False)
         model.backbone.stem.load_state_dict(ckpt["stem"])
         model.backbone.layer1.load_state_dict(ckpt["layer1"])
         model.backbone.layer2.load_state_dict(ckpt["layer2"])

@@ -41,7 +41,7 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    ckpt = torch.load(args.checkpoint, map_location=device)
+    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
     cfg: MetaConfig = ckpt.get("config", MetaConfig(fold=args.fold))
     cfg.seed = args.seed
 
