@@ -34,7 +34,7 @@ def load_cache(cache_dir):
     cats = {}
     for f in sorted(os.listdir(cache_dir)):
         if f.endswith(".pt"):
-            cats[f[:-3]] = torch.load(os.path.join(cache_dir, f), map_location="cpu")
+            cats[f[:-3]] = torch.load(os.path.join(cache_dir, f), map_location="cpu", weights_only=False)
     return cats
 
 

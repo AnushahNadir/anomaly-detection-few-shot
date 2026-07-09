@@ -33,4 +33,12 @@
 - [x] Phase 7: deck — presentation/AMSA_presentation.pptx (10 slides, QA'd)
 - [x] Phase 8: advisor asks (vault), daily-log scheduled task (amsa-daily-log 8am), verification PASS
 
-## REMAININ
+## REMAINING (needs Shah / GPU)
+- [ ] Send advisor Ask A (DINOv2) — Open Advisor Questions note
+- [ ] Run GPU: pip issue -> use `python -m pip` or Colab_run.ipynb. Smoke test first.
+- [ ] Paste results_gpu/FINAL.json table -> fills paper Table 2 placeholder (daily task auto-does this)
+- [ ] Fill author names/affiliation + confirm venue in paper.tex
+
+## Key references found
+- SubspaceAD (Lendering et al., CVPR 2026), arXiv 2602.23013 — training-free, DINOv2 + PCA subspace, MVTec 1-shot 98.0/97.6, VisA 93.3/98.3. THE competitor.
+- ADFM 2026 CVPR workshop (Anomaly Detection with Foundation Models) — possible venue.

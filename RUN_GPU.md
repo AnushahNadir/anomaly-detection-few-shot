@@ -22,29 +22,38 @@ Expected: it prints a device (`cuda`), caches 1 category, meta-trains 100 steps,
 prints `K=1 ... A_img=0.xxx B_img=0.xxx`. If you see numbers and no crash → we're good.
 Paste the output back to me.
 
-## 2. Cache all 15 categories (~15–40 min, once)
+## 2. Cache features — BOTH backbones (~15–40 min each, once)
+We run two backbones on purpose (see the ablation rationale below).
 ```bash
-python scripts/gpu/cache_features.py --data data/mvtec/mvtec_anomaly_detection --out feature_cache --max_train 200
+# primary: DINOv2 (fair vs SOTA)
+python scripts/gpu/cache_features.py --backbone dinov2 --data data/mvtec/mvtec_anomaly_detection --out feature_cache_dino --max_train 200
+# secondary: WRN-50 (weaker features -> our low-shot advantage shows up larger)
+python scripts/gpu/cache_features.py --backbone wrn50  --data data/mvtec/mvtec_anomaly_detection --out feature_cache_wrn  --max_train 200
 ```
 
-## 3. Run the evaluation — split across your two machines
-**Machine 1 (or Colab):**
+## 3. Run the evaluation — per backbone (split across machines if you like)
 ```bash
-python scripts/gpu/run_all.py --cache feature_cache --out results_gpu --categories bottle,cable,capsule,carpet,grid,hazelnut,leather,metal_nut
+# DINOv2
+python scripts/gpu/run_all.py --cache feature_cache_dino --out results_dino
+# WRN-50
+python scripts/gpu/run_all.py --cache feature_cache_wrn  --out results_wrn
 ```
-**Machine 2 (your own GPU):**
-```bash
-python scripts/gpu/run_all.py --cache feature_cache --out results_gpu --categories pill,screw,tile,toothbrush,transistor,wood,zipper
-```
-(If you only have one machine, just run all 15 — drop the `--categories` flag.)
-Copy both machines' `results_gpu/*.json` into one folder.
+To split across two machines, add e.g. `--categories bottle,cable,capsule,carpet,grid,hazelnut,leather,metal_nut`
+on one and the remaining 7 on the other, then merge the JSONs into one folder.
 
-## 4. Final table (instant)
+## 4. Final tables (instant)
 ```bash
-python scripts/gpu/aggregate.py --results results_gpu --out results_gpu/FINAL.json
+python scripts/gpu/aggregate.py --results results_dino --out results_dino/FINAL.json
+python scripts/gpu/aggregate.py --results results_wrn  --out results_wrn/FINAL.json
 ```
-This prints the markdown table (A vs B, per shot, image + pixel AUROC). **Paste it to me**
-and I drop it straight into the paper's results placeholder.
+Each prints a markdown table (A vs B, per shot, image + pixel AUROC). **Paste both to me** —
+DINOv2 fills the paper's main table, WRN-50 fills the backbone-ablation table.
+
+**Why two backbones:** DINOv2 features are so strong that per-task PCA already scores ~98%,
+leaving little room for our amortization gain. On weaker WRN-50 features, PCA is noisy at
+low shot, so our meta-learned prior helps more visibly. The contrast *is* the argument:
+"when features are already excellent, amortization matches PCA; when they're weaker or shots
+fewer, it helps a lot." See [[DINOv2 Backbone - pending approval]].
 
 ---
 

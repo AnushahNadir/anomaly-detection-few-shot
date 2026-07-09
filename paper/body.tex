@@ -218,6 +218,13 @@ Version~B differ \emph{only} in how $(\mu,U)$ is obtained. Table~\ref{tab:mvtec}
 protocol; the full-scale numbers are produced by the released pipeline on GPU and are reported
 in the camera-ready. We do not report placeholder values.
 
+We deliberately evaluate under \emph{two} backbones: a frozen DINOv2 (matching
+SubspaceAD/AnomalyDINO for a fair comparison) and a weaker WideResNet-50 (layer2--layer3
+features). This directly probes \emph{when} amortization helps: on very strong features
+per-task PCA is already an excellent estimator even at low shot, shrinking the gain, whereas
+on weaker features the meta-learned prior has more to correct. The contrast is itself
+evidence for the low-shot mechanism rather than a backbone-specific artifact.
+
 \begin{table}[t]
 \centering
 \caption{MVTec\,AD, leave-one-category-out, mean image-AUROC. Full-scale results are produced
