@@ -19,7 +19,7 @@ from src.utils.config import SSLConfig, BackboneConfig
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data_root", default="data/mvtec")
+    parser.add_argument("--data_root", default="data/mvtec/mvtec_anomaly_detection")
     parser.add_argument("--fold", type=int, default=0,
                         help="Fold index (0,1,2); meta-test categories excluded from SSL")
     parser.add_argument("--seed", type=int, default=42)
@@ -51,7 +51,7 @@ def main():
         print(f"Dry run: using {len(paths)} images, 1 epoch")
 
     save_path = f"checkpoints/ssl/fold{args.fold}/backbone_ssl.pt"
-    train_ssl(cfg, args.data_root, save_path)
+    train_ssl(cfg, paths, save_path)
 
 
 if __name__ == "__main__":

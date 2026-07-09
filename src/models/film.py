@@ -18,8 +18,9 @@ class FiLMLayer(nn.Module):
         self.gamma_fc = nn.Linear(task_dim, feature_dim)
         self.beta_fc = nn.Linear(task_dim, feature_dim)
 
-        nn.init.ones_(self.gamma_fc.weight)
-        nn.init.zeros_(self.gamma_fc.bias)
+        # Identity-at-init: gamma=1, beta=0 when z≈0
+        nn.init.zeros_(self.gamma_fc.weight)
+        nn.init.ones_(self.gamma_fc.bias)
         nn.init.zeros_(self.beta_fc.weight)
         nn.init.zeros_(self.beta_fc.bias)
 

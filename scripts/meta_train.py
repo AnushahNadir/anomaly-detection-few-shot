@@ -26,12 +26,14 @@ ABLATION_OVERRIDES = {
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data_root", default="data/mvtec")
+    parser.add_argument("--data_root", default="data/mvtec/mvtec_anomaly_detection")
     parser.add_argument("--fold", type=int, default=0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n_episodes", type=int, default=50_000)
     parser.add_argument("--backbone_ckpt", default=None,
-                        help="Path to SSL backbone checkpoint")
+                        help="Path to SSL backbone checkpoint (Stage 1 output)")
+    parser.add_argument("--domain_encoder_ckpt", default=None,
+                        help="Path to domain encoder checkpoint (Stage 2 output)")
     parser.add_argument("--ablation", default=None,
                         choices=list(ABLATION_OVERRIDES.keys()),
                         help="Ablation configuration name")
@@ -59,7 +61,7 @@ def main():
           f"task_encoder={model_cfg.use_task_encoder}, "
           f"ssl={model_cfg.ssl_finetuned}")
 
-    train_meta(cfg, args.data_root, args.backbone_ckpt)
+    train_meta(cfg, args.data_root, args.backbone_ckpt, args.domain_encoder_ckpt)
 
 
 if __name__ == "__main__":

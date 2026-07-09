@@ -1,0 +1,98 @@
+This is pdfTeX, Version 3.141592653-2.6-1.40.22 (TeX Live 2022/dev/Debian) (preloaded format=pdflatex)
+ restricted \write18 enabled.
+entering extended mode
+(./preview.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-01-21>
+(/usr/share/texlive/texmf-dist/tex/latex/base/article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(/usr/share/texlive/texmf-dist/tex/latex/base/size10.clo))
+(/usr/share/texlive/texmf-dist/tex/latex/geometry/geometry.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/keyval.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/iftex/ifvtex.sty
+(/usr/share/texlive/texmf-dist/tex/generic/iftex/iftex.sty)))
+(/usr/share/texlive/texmf-dist/tex/latex/psnfss/times.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsmath.sty
+For additional information on amsmath, use the `?' option.
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amstext.sty
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsgen.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsbsy.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/amsmath/amsopn.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/amsfonts/amssymb.sty
+(/usr/share/texlive/texmf-dist/tex/latex/amsfonts/amsfonts.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/graphicx.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/graphics.sty
+(/usr/share/texlive/texmf-dist/tex/latex/graphics/trig.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/graphics-cfg/graphics.cfg)
+(/usr/share/texlive/texmf-dist/tex/latex/graphics-def/pdftex.def)))
+(/usr/share/texlive/texmf-dist/tex/latex/cite/cite.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/base/fontenc.sty
+(/usr/share/texlive/texmf-dist/tex/latex/psnfss/t1ptm.fd))
+(/usr/share/texlive/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def)
+(./preview.aux)
+*geometry* driver: auto-detecting
+*geometry* detected driver: pdftex
+(/usr/share/texlive/texmf-dist/tex/context/base/mkii/supp-pdf.mkii
+[Loading MPS to PDF converter (version 2006.09.02).]
+) (/usr/share/texlive/texmf-dist/tex/latex/epstopdf-pkg/epstopdf-base.sty
+(/usr/share/texlive/texmf-dist/tex/generic/infwarerr/infwarerr.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/grfext/grfext.sty
+(/usr/share/texlive/texmf-dist/tex/generic/kvdefinekeys/kvdefinekeys.sty))
+(/usr/share/texlive/texmf-dist/tex/latex/kvoptions/kvoptions.sty
+(/usr/share/texlive/texmf-dist/tex/generic/ltxcmds/ltxcmds.sty)
+(/usr/share/texlive/texmf-dist/tex/generic/kvsetkeys/kvsetkeys.sty))
+(/usr/share/texlive/texmf-dist/tex/generic/pdftexcmds/pdftexcmds.sty)
+(/usr/share/texlive/texmf-dist/tex/latex/latexconfig/epstopdf-sys.cfg))
+(/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsa.fd)
+(/usr/share/texlive/texmf-dist/tex/latex/amsfonts/umsb.fd) (./body.tex
+Underfull \hbox (badness 10000) in paragraph at lines 34--41
+[]\T1/ptm/m/n/10 Two fam-i-lies dom-i-nate re-cent training-free FSAD.
+
+Underfull \hbox (badness 1067) in paragraph at lines 34--41
+\T1/ptm/m/n/10 sup-port im-ages and score a query patch by its nearest-
+
+Underfull \hbox (badness 1122) in paragraph at lines 34--41
+\T1/ptm/m/n/10 in-stead fit a low-dimensional model of nor-mal vari-a-tion
+(/usr/share/texlive/texmf-dist/tex/latex/psnfss/ts1ptm.fd)
+Underfull \hbox (badness 2426) in paragraph at lines 64--67
+[]\T1/ptm/m/n/10 An amor-tized, meta-learned sub-space pre-dic-tor for
+
+Underfull \hbox (badness 1924) in paragraph at lines 67--69
+\T1/ptm/m/n/10 support-only sub-space con-di-tion-ing avoids the self-
+[1{/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map}]
+Underfull \hbox (badness 3118) in paragraph at lines 117--123
+\T1/ptm/m/n/10 The im-age score is the max-i-mum patch resid-ual [2];
+
+Underfull \hbox (badness 3058) in paragraph at lines 117--123
+\T1/ptm/m/n/10 the pixel map is the per-patch resid-ual up-sam-pled to
+
+Underfull \hbox (badness 4001) in paragraph at lines 117--123
+\T1/ptm/m/n/10 mask res-o-lu-tion. Equa-tion [] is ver-i-fied in closed
+
+Underfull \hbox (badness 1648) in paragraph at lines 117--123
+\T1/ptm/m/n/10 form: for $\OML/cmm/m/it/10 u \OT1/cmr/m/n/10 = [\OML/cmm/m/it/1
+0 :\OT1/cmr/m/n/10 707\OML/cmm/m/it/10 ; :\OT1/cmr/m/n/10 707\OML/cmm/m/it/10 ;
+ \OT1/cmr/m/n/10 0][]\OML/cmm/m/it/10 ; ^^V \OT1/cmr/m/n/10 = 0$\T1/ptm/m/n/10 
+, the queries
+
+Overfull \hbox (0.60362pt too wide) in paragraph at lines 157--167
+ [][] 
+
+Overfull \hbox (31.35426pt too wide) in paragraph at lines 227--237
+ [][] 
+[2] [3 <./figs/fig_auroc_vs_K.png> <./figs/fig_angle_vs_K.png> <./figs/fig_shar
+e_control.png> <./figs/fig_residual_hist.png>]) [4] (./preview.aux) )
+(see the transcript file for additional information){/usr/share/texlive/texmf-d
+ist/fonts/enc/dvips/base/8r.enc}</usr/share/texlive/texmf-dist/fonts/type1/publ
+ic/amsfonts/cm/cmex10.pfb></usr/share/texlive/texmf-dist/fonts/type1/public/ams
+fonts/cm/cmmi10.pfb></usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/
+cm/cmmi7.pfb></usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr1
+0.pfb></usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmr7.pfb></
+usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy10.pfb></usr/sh
+are/texlive/texmf-dist/fonts/type1/public/amsfonts/cm/cmsy7.pfb></usr/share/tex
+live/texmf-dist/fonts/type1/public/amsfonts/symbols/msbm10.pfb></usr/share/texl
+ive/texmf-dist/fonts/type1/urw/times/utmb8a.pfb></usr/share/texlive/texmf-dist/
+fonts/type1/urw/times/utmr8a.pfb></usr/share/texlive/texmf-dist/fonts/type1/urw
+/times/utmri8a.pfb>
+Output written on preview.pdf (4 pages, 284055 bytes).
+Transcript written on preview.log.

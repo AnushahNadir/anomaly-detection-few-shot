@@ -1,0 +1,26 @@
+% LOCAL PREVIEW — two-column, IEEE-like, compiles anywhere (no IEEEtran needed).
+% The official submission source is paper.tex (IEEEtran, compile on Overleaf).
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,margin=0.72in]{geometry}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage[T1]{fontenc}
+\setlength{\columnsep}{0.25in}
+\setlength{\parindent}{1em}
+\renewcommand{\baselinestretch}{0.98}
+
+\title{\vspace{-3em}\bfseries Amortized Subspace Prediction for Few-Shot Anomaly
+Detection:\\ A Meta-Learned Prior for the Low-Shot Regime}
+\author{Author One, Author Two, Author Three\\ \small Department / Institution}
+\date{}
+
+\begin{document}
+\twocolumn[
+\begin{@twocolumnfalse}
+\maketitle
+\end{@twocolumnfalse}
+]
+\input{body}
+\end{document}

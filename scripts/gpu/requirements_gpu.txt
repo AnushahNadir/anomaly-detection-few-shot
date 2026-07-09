@@ -1,0 +1,10 @@
+# GPU machine only. Install with:
+#   pip install -r scripts/gpu/requirements_gpu.txt
+# (DINOv2 is pulled at runtime via torch.hub — no extra package needed.)
+torch>=2.1
+torchvision>=0.16
+numpy
+pillow
+scikit-learn
+tqdm
+xformers ; platform_system != "Windows"   # optional, speeds up DINOv2; safe to skip

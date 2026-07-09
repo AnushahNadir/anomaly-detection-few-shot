@@ -1,0 +1,21 @@
+seed: 42
+epochs: 30
+batch_size: 64
+lr: 1.0e-3
+weight_decay: 1.0e-4
+
+# Embed head architecture
+gap_dim: 1024      # layer3 GAP output → embed_net input
+embed_dim: 256     # domain prototype dimension (must match task_encoder.embed_dim)
+
+checkpoint_dir: checkpoints/domain_encoder
+
+backbone:
+  arch: wide_resnet50_2
+  weights: Wide_ResNet50_2_Weights.IMAGENET1K_V1
+  freeze_after_ssl: true
+
+# n_categories is set at runtime from fold definition (10 meta-train categories per fold)
+# Sanity targets:
+#   val_acc > 0.70 by epoch 30
+#   t-SNE of 256-d embeddings shows category clusters

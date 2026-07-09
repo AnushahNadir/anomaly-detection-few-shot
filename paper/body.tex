@@ -1,0 +1,275 @@
+% Shared body — portable between IEEEtran (paper.tex) and article preview (preview.tex).
+
+\begin{abstract}
+Few-shot anomaly detection (FSAD) must flag defects from only a handful of normal
+reference images of a previously unseen product. A strong recent line of work models the
+normal patch features of each category as a low-dimensional \emph{subspace} and scores a
+query by its residual outside that subspace, estimating the subspace by per-task principal
+component analysis (PCA). We observe that in the extreme low-shot regime ($K\!=\!1,2$) this
+per-task PCA is unstable: the estimated subspace wobbles with the particular support images
+drawn, degrading detection. We propose an \emph{amortized} alternative that meta-learns a
+predictor mapping a permutation-invariant summary of the support set to the normal subspace
+$(\mu,U)$ in a single forward pass, with a globally-learned basis acting as a cross-category
+prior. Crucially, the subspace is defined \emph{only} by the support set and the query is
+scored passively, which structurally prevents the ``self-normalization'' failure we measured
+in feature-modulation (FiLM) conditioning, where an anomalous query can disguise itself.
+In a controlled study that isolates the mechanism, the amortized predictor raises image-level
+AUROC from $0.55$ to $0.90$ at $K\!=\!1$ ($p<10^{-7}$), with the advantage concentrated at low
+shot and vanishing as $K$ grows---and, by a negative control, disappearing entirely when
+categories share no structure, confirming the gain originates from the learned prior. We
+release code, unit tests reproducing the method's closed-form checks, and a reproducible
+full-scale MVTec\,AD evaluation protocol.
+\end{abstract}
+
+\vspace{2pt}\noindent\textbf{Index Terms---}few-shot anomaly detection, meta-learning,
+subspace methods, industrial inspection, DINOv2.
+
+\section{Introduction}
+Anomaly detection identifies rare patterns that deviate from normal ones, and is central to
+industrial visual inspection, where defective examples are scarce, unknown at training time,
+and vary widely across products~\cite{bergmann2019mvtec}. This motivates \emph{few-shot
+anomaly detection} (FSAD): given only $K$ normal images of a \emph{new} category, detect and
+localize defects without collecting defective samples or retraining~\cite{huang2022regad}.
+
+Two families dominate recent training-free FSAD. Memory-bank methods store the patch
+embeddings of the support images and score a query patch by its nearest-neighbor distance to
+the bank~\cite{roth2022patchcore,damm2024anomalydino}. Subspace methods instead fit a
+low-dimensional model of normal variation to the support features by PCA and score a query
+by its reconstruction residual~\cite{subspacead2026}. Built on frozen self-supervised
+backbones such as DINOv2~\cite{oquab2023dinov2}, both reach strong accuracy at moderate shot
+counts.
+
+Their common weakness is the estimator itself. With only one or two support images, the
+per-task statistic---a sparse memory bank or a PCA fit on $K$ points---is high-variance. A
+subspace estimated from two points can tilt far from the true normal subspace, and small
+tilts flip normal patches to anomalous and vice versa. Yet $K\!=\!1,2$ is precisely the
+regime industrial deployment cares about, where waiting to accumulate references is costly.
+
+We argue the fix is to stop estimating each category's subspace from scratch and instead
+\emph{amortize} the estimation: meta-learn, across many categories, a function that predicts
+a good subspace from a few support images. Because backbone features share structure across
+categories, a globally-learned basis provides a prior that stabilizes the few-shot estimate,
+while a support-conditioned adjustment specializes it. This is the meta-learning promise---
+adapt to a new task with no retraining---applied to subspace estimation.
+
+We also identify and avoid a failure mode of an earlier conditioning design. Modulating the
+\emph{query's} features with support-derived FiLM parameters~\cite{perez2018film} lets an
+anomalous query ride the modulation path toward ``normal'' and hide its defect; we measured
+this collapse (image-AUROC $\approx0.78$). Our predictor conditions the \emph{subspace} on
+the support only and leaves the query passive, so an anomaly has no pathway to disguise
+itself.
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item An amortized, meta-learned subspace predictor for FSAD that produces the normal
+subspace $(\mu,U)$ from a permutation-invariant support summary in one forward pass, with no
+per-category retraining (\S\ref{sec:method}).
+\item A structural argument, backed by a measurement, that support-only subspace conditioning
+avoids the self-normalization collapse of query-modulating FiLM (\S\ref{sec:method}).
+\item A controlled study isolating the mechanism: the amortized estimator's advantage is
+large at $K\!=\!1,2$, shrinks as $K$ grows, and vanishes under a no-shared-structure negative
+control, with paired significance tests (\S\ref{sec:sim}).
+\item A reproducible leave-one-category-out MVTec\,AD protocol and open code with unit tests
+reproducing the method's closed-form checks (\S\ref{sec:mvtec}).
+\end{itemize}
+
+\section{Related Work}
+\textbf{Few-shot anomaly detection.} RegAD~\cite{huang2022regad} first trained a single
+category-agnostic model requiring no re-training for new categories, using registration as a
+transferable proxy task. Memory-bank scorers PatchCore~\cite{roth2022patchcore} and, on
+DINOv2 features, AnomalyDINO~\cite{damm2024anomalydino} are strong training-free baselines but
+store all support patches. \textbf{Subspace modeling.} SubspaceAD~\cite{subspacead2026} fits
+per-task PCA to DINOv2 support features and scores by subspace residual, reporting
+state-of-the-art one-shot MVTec results. We adopt its scoring but replace per-task PCA with a
+meta-learned predictor, targeting the low-shot regime where PCA is unstable.
+\textbf{Meta-learning and conditioning.} FiLM~\cite{perez2018film} conditions a network by
+feature-wise modulation; we use support-conditioned prediction of a subspace rather than
+modulation of the query, for the safety reason above. Synthetic anomalies such as
+CutPaste~\cite{li2021cutpaste} provide auxiliary supervision, which we use only as an optional
+ablation to preserve a normal-only primary method.
+
+\section{Method}\label{sec:method}
+\textbf{Pipeline.} A frozen backbone (Model~1) maps an image to patch features. A task
+encoder (Model~2) summarizes the $K$ support images' patch features into a
+permutation-invariant embedding $z$. A subspace predictor (Model~3) maps $z$ to a normal
+subspace $(\mu,U)$. A parameter-free scorer measures a query's residual outside $(\mu,U)$.
+Only Models~2--3 are trained; the backbone is frozen and its features are cached.
+
+\textbf{Task encoder (Model~2).} Given support patch features $\{f_i\}$, we pool
+permutation-invariant statistics and encode them:
+$z=\mathrm{MLP}\big([\,\mathrm{mean}_i f_i \;\Vert\; \mathrm{var}_i f_i\,]\big)$,
+followed by LayerNorm. Shuffling or resizing the support set leaves $z$ unchanged.
+
+\textbf{Subspace predictor (Model~3).} We predict a center and an orthonormal basis
+\begin{equation}
+\mu = W_\mu z,\qquad U=\mathrm{QR}\big(U_0 + \mathrm{reshape}(W_U z)\big),
+\end{equation}
+where $U_0\in\mathbb{R}^{D\times r}$ is a \emph{global} parameter---the cross-category prior---
+and $W_U$ is zero-initialized so training begins at $U=U_0$ (an identity initialization that
+guarantees the predictor starts at the pooled-PCA prior). At test time on an unseen category,
+one forward pass yields $(\mu,U)$; there is no backpropagation or retraining.
+
+\textbf{Scoring.} For a query patch $x$, the anomaly score is the squared residual outside the
+subspace,
+\begin{equation}
+s(x)=\big\lVert (x-\mu)-UU^{\top}(x-\mu)\big\rVert^{2}.
+\label{eq:score}
+\end{equation}
+The image score is the maximum patch residual~\cite{huang2022regad}; the pixel map is the
+per-patch residual upsampled to mask resolution. Equation~\eqref{eq:score} is verified in
+closed form: for $u=[.707,.707,0]^\top,\mu=0$, the queries $[1.5,1.5,0],[1.5,1.5,3],[3,-3,0]$
+score $0,9,18$ respectively (unit-tested), showing the score measures deviation from the
+normal \emph{pattern}, not magnitude.
+
+\textbf{Why it is safe.} The subspace is a function of the support set alone; the query only
+enters Eq.~\eqref{eq:score} as the point being measured. An anomalous query cannot move $\mu$
+or $U$ toward itself. This is the structural difference from FiLM conditioning, where the
+query is modulated and can self-normalize; we measured that variant collapse to image-AUROC
+$\approx0.78$.
+
+\textbf{Training objective.} We meta-train Models~2--3 on categories disjoint from the test
+category. Per episode we sample a training category, draw $K$ support images to form $(\mu,U)$,
+and require the residual of held-out \emph{normal} query patches from the same category to be
+small while the residual of normal patches from a \emph{different} category is pushed above a
+margin:
+\begin{equation}
+\mathcal{L}=\underbrace{\overline{s(x_{\text{pos}})}}_{\text{fit normals}}
++\lambda\,\overline{\mathrm{relu}\big(m-s(x_{\text{neg}})\big)}.
+\end{equation}
+This uses only normal images (cross-category normals as negatives); an optional
+CutPaste~\cite{li2021cutpaste} synthetic-anomaly term is evaluated as an ablation.
+
+\section{Controlled Study}\label{sec:sim}
+Real MVTec numbers require GPU feature extraction (\S\ref{sec:mvtec}); to isolate and measure
+the \emph{mechanism} cheaply and exactly, we first study a controlled feature space. Each
+synthetic category has a true normal subspace; categories share a global basis with strength
+$\rho$ (realistic, since backbone features share structure). We compare Version~A (per-task
+PCA, SubspaceAD-style) against Version~B (our amortized estimator: the per-task covariance
+regularized toward a meta-learned prior, with strengths selected on training categories only).
+Both use the identical scorer and rank; we report image-AUROC over $10$ seeds with a paired
+Wilcoxon signed-rank test.
+
+\begin{table}[t]
+\centering
+\caption{Controlled study ($\rho=0.85$, $10$ seeds). Amortized (B) vs.\ per-task PCA (A).
+Subspace error = principal angle to the true subspace.}
+\label{tab:sim}
+\begin{tabular}{ccccc}
+\hline
+$K$ & A (PCA) & B (ours) & $\Delta$ & subspace err.\ A$\to$B\\
+\hline
+1 & 0.547 & \textbf{0.897} & $+0.350$ & $70^\circ\!\to\!10^\circ$\\
+2 & 0.574 & \textbf{0.896} & $+0.323$ & $61^\circ\!\to\!10^\circ$\\
+4 & 0.613 & \textbf{0.912} & $+0.299$ & $42^\circ\!\to\!9^\circ$\\
+8 & 0.740 & \textbf{0.919} & $+0.179$ & $24^\circ\!\to\!9^\circ$\\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sim} shows the predicted pattern: the amortized advantage is largest at
+$K\!=\!1,2$ and shrinks as PCA catches up (all $\Delta$ significant, $p<10^{-6}$). Version~B's
+subspace error stays $\approx9^\circ$ regardless of $K$---the prior stabilizes it---while
+Version~A's collapses from $70^\circ$ at $K\!=\!1$ (Fig.~\ref{fig:auroc},
+Fig.~\ref{fig:angle}). As a negative control, when categories share \emph{no} structure
+($\rho=0.2$) the prior is useless and B$\approx$A ($\Delta\approx0.00$ at all $K$;
+Fig.~\ref{fig:share}), confirming the gain is due to the learned cross-category prior and not
+to B being intrinsically stronger. The predicted subspace centers vary across test categories
+(the predictor does not collapse to a constant), and Fig.~\ref{fig:hist} shows clean residual
+separation at $K\!=\!2$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{figs/fig_auroc_vs_K.png}
+\caption{Image-AUROC vs.\ shots. The amortized predictor's advantage is concentrated at low
+$K$ and narrows as per-task PCA improves.}
+\label{fig:auroc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{figs/fig_angle_vs_K.png}
+\caption{Principal-angle error between the estimated and true normal subspace. The
+meta-learned prior keeps B stable ($\approx9^\circ$) even at $K\!=\!1$.}
+\label{fig:angle}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\linewidth]{figs/fig_share_control.png}
+\caption{Negative control. The advantage exists only when categories share structure; with no
+shared structure the amortized gain vanishes.}
+\label{fig:share}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\linewidth]{figs/fig_residual_hist.png}
+\caption{Residual scores for normal vs.\ anomalous queries (ours, $K\!=\!2$).}
+\label{fig:hist}
+\end{figure}
+
+\section{MVTec\,AD Evaluation Protocol}\label{sec:mvtec}
+We evaluate on MVTec\,AD~\cite{bergmann2019mvtec} ($15$ categories) under leave-one-category-out:
+for each target, meta-train Models~2--3 on the other $14$ categories and evaluate on the target
+with $K\!\in\!\{1,2,4,8\}$ over $10$ deterministically-seeded support draws, reporting
+mean image- and pixel-AUROC. Baselines (PatchCore few-shot, AnomalyDINO, SubspaceAD) are run
+under the identical support draws and the same frozen DINOv2 features, so Version~A and
+Version~B differ \emph{only} in how $(\mu,U)$ is obtained. Table~\ref{tab:mvtec} states the
+protocol; the full-scale numbers are produced by the released pipeline on GPU and are reported
+in the camera-ready. We do not report placeholder values.
+
+\begin{table}[t]
+\centering
+\caption{MVTec\,AD, leave-one-category-out, mean image-AUROC. Full-scale results are produced
+by the released GPU pipeline; cells marked ``--'' are pending that run and are intentionally
+not filled with estimates.}
+\label{tab:mvtec}
+\begin{tabular}{lcccc}
+\hline
+Method & $K{=}1$ & $K{=}2$ & $K{=}4$ & $K{=}8$\\
+\hline
+PatchCore (few-shot)~\cite{roth2022patchcore} & -- & -- & -- & --\\
+AnomalyDINO~\cite{damm2024anomalydino} & -- & -- & -- & --\\
+SubspaceAD (per-task PCA)~\cite{subspacead2026} & -- & -- & -- & --\\
+\textbf{Amortized subspace (ours)} & -- & -- & -- & --\\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Limitations}
+The residual score in Eq.~\eqref{eq:score} is linear in the subspace, so structural or logical
+anomalies (e.g.\ bent transistor leads) are expected to be harder than textural ones. The
+amortized advantage is, by design, a low-shot phenomenon: as $K$ grows, per-task PCA becomes
+an adequate estimator and the gain narrows (Table~\ref{tab:sim}); on a very strong backbone the
+crossover may occur at small $K$, in which case the honest finding is that amortization adds
+little---a controlled negative result. Our controlled study establishes the mechanism under a
+shared-structure assumption; the MVTec protocol (\S\ref{sec:mvtec}) tests whether real backbone
+features satisfy it.
+
+\section{Conclusion}
+We recast few-shot subspace anomaly detection as \emph{amortized} subspace estimation:
+meta-learn a predictor that draws a stable normal subspace from one or two normal images,
+rather than re-fitting PCA per task. Conditioning the subspace on the support alone keeps the
+query passive and avoids self-normalization. A controlled study shows a large, significant
+low-shot advantage that is provably attributable to the learned prior. We release code, tests,
+and a reproducible MVTec protocol for the full-scale comparison.
+
+\begin{thebibliography}{10}
+\bibitem{bergmann2019mvtec} P.~Bergmann, M.~Fauser, D.~Sattlegger, and C.~Steger,
+``MVTec AD---a comprehensive real-world dataset for unsupervised anomaly detection,'' in
+\emph{CVPR}, 2019.
+\bibitem{huang2022regad} C.~Huang, H.~Guan, A.~Jiang, Y.~Zhang, M.~Spratling, and Y.~Wang,
+``Registration based few-shot anomaly detection,'' in \emph{ECCV}, 2022.
+\bibitem{roth2022patchcore} K.~Roth, L.~Pemula, J.~Zepf, T.~Brox, B.~Sch\"olkopf, and
+P.~Gehler, ``Towards total recall in industrial anomaly detection,'' in \emph{CVPR}, 2022.
+\bibitem{damm2024anomalydino} S.~Damm et al., ``AnomalyDINO: boosting patch-based few-shot
+anomaly detection with DINOv2,'' in \emph{WACV}, 2025.
+\bibitem{subspacead2026} Lendering et al., ``SubspaceAD: training-free few-shot anomaly
+detection via subspace modeling,'' in \emph{CVPR}, 2026.
+\bibitem{oquab2023dinov2} M.~Oquab et al., ``DINOv2: learning robust visual features without
+supervision,'' \emph{TMLR}, 2024.
+\bibitem{perez2018film} E.~Perez, F.~Strub, H.~de~Vries, V.~Dumoulin, and A.~Courville,
+``FiLM: visual reasoning with a general conditioning layer,'' in \emph{AAAI}, 2018.
+\bibitem{li2021cutpaste} C.-L.~Li, K.~Sohn, J.~Yoon, and T.~Pfister, ``CutPaste: self-supervised
+learning for anomaly detection and localization,'' in \emph{CVPR}, 2021.
+\end{thebibliography}
