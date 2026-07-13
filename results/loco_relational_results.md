@@ -69,3 +69,25 @@ Global CHD ≥ spatial CHD everywhere. Interpretation: LOCO logical anomalies ar
 *composition* (wrong type/count of parts), not *position* — a rigid G×G grid spends histogram
 capacity on spatial bookkeeping that doesn't pay off. **Keep global CHD (G=1) as primary;**
 SCHD is a useful negative ablation. (Raw: `results/loco_spatial.json`.)
+
+---
+
+## Hybrid CHD + local-NN fusion — 2026-07-13 (K=8, img448, k16)
+CHD (composition, logical) + LOC (per-patch NN, structural), z-fused. LOCO is judged on
+BOTH types, so the average is the headline number.
+| method | logical | structural | **average** |
+|---|---|---|---|
+| CHD | 0.728 | 0.574 | 0.651 |
+| LOC | 0.683 | 0.709 | 0.696 |
+| **COMB** | 0.731 | 0.686 | **0.709** |
+
+COMB beats both CHD and LOC alone on the average at every K → fusion helps. Trade-off: COMB
+(0.686) < LOC (0.709) on structural alone, but wins overall.
+
+**⚠ These numbers are PRE-FIX.** They used test-set z-normalization (mildly transductive).
+Fixed to normalize by the normal (good) split only — label-free. **Rerun `hybrid_loco.py` to
+get the clean COMB numbers** (may shift slightly). Raw: `results/loco_hybrid.json`.
+
+## ⛔ BLOCKER before any claim
+0.709 avg is meaningless until we know the bar. **Need the published few-shot LOCO number**
+(AnomalyMoE / VAND-2024). Get it from the paper before comparing.

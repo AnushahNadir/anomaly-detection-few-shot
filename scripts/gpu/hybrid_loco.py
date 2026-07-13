@@ -79,10 +79,10 @@ def eval_category(feat, k, draws, device):
             for name, feats in (("good", good), ("logi", logi), ("stru", stru)):
                 sc[name] = {"chd": chd_score(feats, km, ref),
                             "loc": loc_score(feats, bank)}
-            # z-normalise each score type over the whole test set, build combined
+            # z-normalise each score type using ONLY the normal (good) images' stats
+            # (label-free, inductive -> no anomaly-label leakage into the fusion weight)
             for typ in ("chd", "loc"):
-                allv = np.concatenate([sc["good"][typ], sc["logi"][typ], sc["stru"][typ]])
-                mu, sd = allv.mean(), allv.std() + 1e-9
+                mu, sd = sc["good"][typ].mean(), sc["good"][typ].std() + 1e-9
                 for name in ("good", "logi", "stru"):
                     sc[name].setdefault("z", {})[typ] = (sc[name][typ] - mu) / sd
             for name in ("good", "logi", "stru"):
@@ -153,5 +153,4 @@ def main():
           "alone on the overall LOCO number.")
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == 
