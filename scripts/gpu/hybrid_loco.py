@@ -1,13 +1,9 @@
 """
 Hybrid few-shot LOCO scorer: strong on BOTH logical and structural anomalies.
 
-Motivation: CHD (composition) catches LOGICAL anomalies but is weak on STRUCTURAL;
-a local nearest-neighbor patch score (AnomalyDINO-style) catches STRUCTURAL but is weak on
-LOGICAL. LOCO is judged on both, so we fuse them.
-
-  CHD   : global part-histogram -> Hellinger distance to mean support histogram.  (logical)
-  LOC   : per-patch min distance to the support patch bank; image score = 95th percentile. (structural)
-  COMB  : z-normalise CHD and LOC over the test set, then sum.  (both)
+  CHD  : global part-histogram -> Hellinger distance to mean support histogram.  (logical)
+  LOC  : per-patch min distance to the support patch bank; image score = 95th pct. (structural)
+  COMB : z-normalise CHD and LOC using the NORMAL (good) split only, then sum.     (both)
 
 Reports image-AUROC for logical, structural, and their average (the overall LOCO number).
 
@@ -39,11 +35,6 @@ def auroc(good, bad):
     return roc_auc_score(y, np.r_[good, bad])
 
 
-def zc(x):
-    x = np.asarray(x, float)
-    return (x - x.mean()) / (x.std() + 1e-9)
-
-
 def chd_score(feats, km, ref):
     return np.array([hellinger(spatial_hist(l2n(feats[j]).cpu().numpy(), km, 1), ref)
                      for j in range(len(feats))])
@@ -51,10 +42,9 @@ def chd_score(feats, km, ref):
 
 @torch.no_grad()
 def loc_score(feats, bank, q=0.95):
-    """Per image: 95th-percentile of per-patch min distance to support bank."""
     out = []
     for j in range(len(feats)):
-        qf = l2n(feats[j]).to(bank.device)        # [P, D]
+        qf = l2n(feats[j]).to(bank.device)
         d = torch.cdist(qf, bank).min(dim=1).values
         out.append(torch.quantile(d, q).item())
     return np.array(out)
@@ -74,12 +64,11 @@ def eval_category(feat, k, draws, device):
                         random_state=d).fit(supp.cpu().numpy())
             ref = np.mean([spatial_hist(l2n(train[i]).cpu().numpy(), km, 1)
                            for i in idx.tolist()], 0)
-            # raw scores per split
             sc = {}
             for name, feats in (("good", good), ("logi", logi), ("stru", stru)):
                 sc[name] = {"chd": chd_score(feats, km, ref),
                             "loc": loc_score(feats, bank)}
-            # z-normalise each score type using ONLY the normal (good) images' stats
+            # z-normalise each score type using ONLY the normal (good) split stats
             # (label-free, inductive -> no anomaly-label leakage into the fusion weight)
             for typ in ("chd", "loc"):
                 mu, sd = sc["good"][typ].mean(), sc["good"][typ].std() + 1e-9
@@ -87,7 +76,6 @@ def eval_category(feat, k, draws, device):
                     sc[name].setdefault("z", {})[typ] = (sc[name][typ] - mu) / sd
             for name in ("good", "logi", "stru"):
                 sc[name]["comb"] = sc[name]["z"]["chd"] + sc[name]["z"]["loc"]
-            # AUROCs
             for m in ("chd", "loc", "comb"):
                 lg = auroc(sc["good"][m], sc["logi"][m])
                 st = auroc(sc["good"][m], sc["stru"][m])
@@ -106,7 +94,7 @@ def summarize(all_res):
                 vals = []
                 for r in all_res.values():
                     vals.extend(r[K][m][split])
-                out[K][f"{m}_{split}"] = (float(np.nanmean(vals)), float(np.nanstd(vals)))
+                out[K]["%s_%s" % (m, split)] = (float(np.nanmean(vals)), float(np.nanstd(vals)))
     return out
 
 
@@ -123,7 +111,6 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     cats = LOCO_CATS[:1] if args.smoke else LOCO_CATS
     draws = 2 if args.smoke else args.draws
-
     from cache_features import make_extractor, build_transform
     extract = make_extractor(args.backbone, device)
     tfm = build_transform(args.img_size)
@@ -136,21 +123,18 @@ def main():
     all_res = {c: eval_category(f, args.k, draws, device) for c, f in feats.items()}
     summ = summarize(all_res)
 
-    print("\n==== LOCO hybrid (image-AUROC, mean+/-std) -- img=%d k=%d ====" % (args.img_size, args.k))
-    print("%3s | %-13s %-13s %-13s | %-13s %-13s %-13s | %-13s %-13s %-13s" %
-          ("K", "chd_log", "loc_log", "comb_log", "chd_str", "loc_str", "comb_str",
-           "chd_avg", "loc_avg", "comb_avg"))
+    print("\n==== LOCO hybrid (image-AUROC) -- img=%d k=%d ====" % (args.img_size, args.k))
+    cols = ("chd_log", "loc_log", "comb_log", "chd_str", "loc_str", "comb_str",
+            "chd_avg", "loc_avg", "comb_avg")
+    print("%3s | %s" % ("K", " ".join("%9s" % c for c in cols)))
     for K in SHOTS:
         s = summ[K]
-        cells = " ".join("%.3f" % s[key][0] for key in
-                         ("chd_log", "loc_log", "comb_log", "chd_str", "loc_str", "comb_str",
-                          "chd_avg", "loc_avg", "comb_avg"))
-        print("%3d | %s" % (K, cells))
+        print("%3d | %s" % (K, " ".join("%9.3f" % s[c][0] for c in cols)))
     json.dump({str(K): summ[K] for K in SHOTS},
               open(os.path.join(OUT, "loco_hybrid.json"), "w"), indent=2)
     print("\nSaved", os.path.join(OUT, "loco_hybrid.json"))
-    print("WIN if comb_avg > max(chd_avg, loc_avg) -> fusing composition + local beats either "
-          "alone on the overall LOCO number.")
+    print("WIN if comb_avg > max(chd_avg, loc_avg).")
 
 
-if __name__ == 
+if __name__ == "__main__":
+    main()
