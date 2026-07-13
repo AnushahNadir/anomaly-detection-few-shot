@@ -54,7 +54,7 @@ def loc_score(feats, bank, q=0.95):
     """Per image: 95th-percentile of per-patch min distance to support bank."""
     out = []
     for j in range(len(feats)):
-        qf = l2n(feats[j])                       # [P, D]
+        qf = l2n(feats[j]).to(bank.device)        # [P, D]
         d = torch.cdist(qf, bank).min(dim=1).values
         out.append(torch.quantile(d, q).item())
     return np.array(out)
@@ -136,7 +136,7 @@ def main():
     all_res = {c: eval_category(f, args.k, draws, device) for c, f in feats.items()}
     summ = summarize(all_res)
 
-    print("\n==== LOCO hybrid (image-AUROC, mean+/-std) — img=%d k=%d ====" % (args.img_size, args.k))
+    print("\n==== LOCO hybrid (image-AUROC, mean+/-std) -- img=%d k=%d ====" % (args.img_size, args.k))
     print("%3s | %-13s %-13s %-13s | %-13s %-13s %-13s | %-13s %-13s %-13s" %
           ("K", "chd_log", "loc_log", "comb_log", "chd_str", "loc_str", "comb_str",
            "chd_avg", "loc_avg", "comb_avg"))
