@@ -30,3 +30,28 @@ Script: `scripts/gpu/relational_loco.py`. Run 2026-07-13.
 - TODO: k / img_size sensitivity; std across draws; then the "leading" push (spatial layout,
   then meta-learn the codebook/assignment).
 - No fabricated numbers — all values above are from the run.
+
+---
+
+## Robustness sweep (k × img_size), K=8, 3 draws — 2026-07-13
+CHD_logical beats PCA in **all 8 configs** (min 0.662, max 0.730). Best = img=448, k=16.
+
+| config | CHD_log | PCA_log | Δ |
+|---|---|---|---|
+| img=448, k=16 | **0.730** | 0.472 | +0.258 |
+| img=448, k=64 | 0.724 | 0.472 | +0.252 |
+| img=448, k=128 | 0.721 | 0.472 | +0.249 |
+| img=448, k=32 | 0.712 | 0.472 | +0.240 |
+| img=224, k=16 | 0.708 | 0.634 | +0.074 |
+| img=224, k=32 | 0.707 | 0.634 | +0.073 |
+| img=224, k=64 | 0.687 | 0.634 | +0.053 |
+| img=224, k=128 | 0.662 | 0.634 | +0.028 |
+
+**Honesty note (important for the paper claim):** PCA_logical is resolution-sensitive —
+0.472 at 448 but **0.634 at 224**. A fair comparison reports EACH method at its own best
+config: **CHD 0.730 (img448,k16) vs PCA 0.634 (img224)** = **+0.096**. Still a clear win, but
+the honest headline margin is ~+0.10, not +0.26. Report the per-method-best comparison as the
+main number; keep the full sweep as an ablation. (Raw data: `results/loco_sweep.json`.)
+
+Robustness takeaways: higher resolution (448 → 1024 patches) helps CHD; small k (16–32) is the
+sweet spot at 448 (too many bins dilute the composition signal); CHD wins across the whole grid.
