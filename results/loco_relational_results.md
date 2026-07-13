@@ -91,3 +91,24 @@ get the clean COMB numbers** (may shift slightly). Raw: `results/loco_hybrid.jso
 ## ⛔ BLOCKER before any claim
 0.709 avg is meaningless until we know the bar. **Need the published few-shot LOCO number**
 (AnomalyMoE / VAND-2024). Get it from the paper before comparing.
+
+---
+
+## THE BAR — published few-shot (4-shot) MVTec-LOCO image-AUROC (2026-07-13)
+| method | 4-shot LOCO AUROC | source |
+|---|---|---|
+| PatchCore | 68.7 | few-shot bank |
+| WinCLIP+ | 71.3 | CVPR'23 |
+| PromptAD | 73.5 | CVPR'24 |
+| UniVAD | 76.0 | |
+| **ObjectCore** | **80.8** | WACV 2026 — few-shot logical via object representations (≈ our idea!) |
+| TMUAD | 85.3 | text memory bank |
+| LogSAD | 86.3 | LLM-based |
+
+**Our COMB ≈ 0.71 avg → around WinCLIP+/PromptAD; ~10–15 pts BELOW SOTA.** Not competitive
+with the front. ObjectCore (WACV 2026) already does the composition/object-representation idea
+better (80.8). LogSAD/TMUAD use LLM/text memory banks (we avoid those).
+
+**Implication:** beating SOTA in 2–3 weeks is not realistic. Viable honest angle = "simple,
+training-free, LLM-free baseline for few-shot logical AD" (how far plain DINOv2+histograms get
+without segmentation/LLMs). Decide framing with advisor. MUST read ObjectCore (arXiv/WACV 2026).
