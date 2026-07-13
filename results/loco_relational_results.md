@@ -55,3 +55,17 @@ main number; keep the full sweep as an ablation. (Raw data: `results/loco_sweep.
 
 Robustness takeaways: higher resolution (448 → 1024 patches) helps CHD; small k (16–32) is the
 sweet spot at 448 (too many bins dilute the composition signal); CHD wins across the whole grid.
+
+---
+
+## Spatial ablation (SCHD, G=3) — 2026-07-13
+Does adding spatial layout (3×3 grid of histograms) help? **No.** img=448, k=16:
+| K | CHD_log | SCHD_log | CHD_str | SCHD_str |
+|---|---|---|---|---|
+| 1 | 0.706 | 0.658 | 0.561 | 0.543 |
+| 8 | **0.728** | 0.715 | 0.574 | 0.564 |
+
+Global CHD ≥ spatial CHD everywhere. Interpretation: LOCO logical anomalies are about
+*composition* (wrong type/count of parts), not *position* — a rigid G×G grid spends histogram
+capacity on spatial bookkeeping that doesn't pay off. **Keep global CHD (G=1) as primary;**
+SCHD is a useful negative ablation. (Raw: `results/loco_spatial.json`.)
