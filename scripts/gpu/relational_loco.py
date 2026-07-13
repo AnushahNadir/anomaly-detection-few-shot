@@ -1,21 +1,17 @@
 """
-Compositional Histogram Distance (CHD) for few-shot LOGICAL anomaly detection (MVTec-LOCO),
-with mean +/- std and a k / img_size robustness sweep.
+Compositional Histogram Distance (CHD) for few-shot LOGICAL anomaly detection (MVTec-LOCO).
+Reports mean +/- std, a k / img_size sweep, and an optional SPATIAL-PYRAMID variant.
 
-Method (few-shot, training-free):
-  1. Codebook: k-means over the K support images' patch features -> k "part" prototypes.
-  2. Each image -> normalized histogram over prototypes = composition signature.
-  3. Reference = mean support histogram. Score = Hellinger distance to reference.
-Baseline PCA = per-task PCA + max-patch residual (the method the gate showed failing).
+  CHD  : k-means codebook over support patches -> per-image part-histogram -> Hellinger.
+  SCHD : spatial-pyramid CHD -- G x G grid of histograms (catches misplacement). --spatial G.
+  PCA  : per-task PCA + max-patch residual baseline (the method the gate showed failing).
 
 Usage:
-    # single config, with std:
-    python scripts/gpu/relational_loco.py --data data/mvtec_loco --img_size 448 --k 64 --draws 5
-    # robustness sweep (k x img_size), saves results/loco_sweep.json:
+    python scripts/gpu/relational_loco.py --data data/mvtec_loco --img_size 448 --k 16 --draws 5
+    python scripts/gpu/relational_loco.py --data data/mvtec_loco --img_size 448 --k 16 --spatial 3
     python scripts/gpu/relational_loco.py --data data/mvtec_loco --sweep --draws 3
-    python scripts/gpu/relational_loco.py --data data/mvtec_loco --smoke
 """
-import os, sys, json, argparse
+import os, sys, json, argparse, math
 import numpy as np
 import torch
 from sklearn.cluster import KMeans
@@ -33,13 +29,22 @@ OUT = os.path.abspath(os.path.join(HERE, "..", "..", "results"))
 os.makedirs(OUT, exist_ok=True)
 
 
-def histogram(patches_np, km):
-    h = np.bincount(km.predict(patches_np), minlength=km.n_clusters).astype(np.float64)
-    return h / (h.sum() + 1e-9)
+def spatial_hist(patches_np, km, G):
+    """patches_np [P,D] over side x side grid -> [G*G*k] (G=1 -> global histogram)."""
+    P = patches_np.shape[0]
+    side = int(round(math.sqrt(P)))
+    labels = km.predict(patches_np).reshape(side, side)
+    hs = []
+    for rb in np.array_split(np.arange(side), G):
+        for cb in np.array_split(np.arange(side), G):
+            block = labels[np.ix_(rb, cb)].ravel()
+            h = np.bincount(block, minlength=km.n_clusters).astype(np.float64)
+            hs.append(h / (h.sum() + 1e-9))
+    return np.concatenate(hs)
 
 
 def hellinger(a, b):
-    return np.sqrt(((np.sqrt(a) - np.sqrt(b)) ** 2).sum()) / np.sqrt(2)
+    return np.sqrt(((np.sqrt(a) - np.sqrt(b)) ** 2).sum())
 
 
 def auroc(good, bad):
@@ -55,8 +60,8 @@ def pca_scores(feats, mu, U):
                      for j in range(len(feats))])
 
 
-def chd_scores(feats, km, ref):
-    return np.array([hellinger(histogram(l2n(feats[j]).cpu().numpy(), km), ref)
+def hist_scores(feats, km, ref, G):
+    return np.array([hellinger(spatial_hist(l2n(feats[j]).cpu().numpy(), km, G), ref)
                      for j in range(len(feats))])
 
 
@@ -70,12 +75,14 @@ def extract_category(extract, tfm, cdir, device, smoke):
     }
 
 
-def eval_category(feat, k, draws):
-    """Return per-K dict of per-draw AUROC lists for pca/chd x logical/structural."""
+def eval_category(feat, k, draws, G):
     train, good, logi, stru = feat["train"], feat["good"], feat["logi"], feat["stru"]
+    metrics = ["pca_log", "chd_log", "pca_str", "chd_str"]
+    if G > 1:
+        metrics += ["schd_log", "schd_str"]
     res = {}
     for K in SHOTS:
-        acc = {"pca_log": [], "chd_log": [], "pca_str": [], "chd_str": []}
+        acc = {m: [] for m in metrics}
         for d in range(draws):
             g = torch.Generator().manual_seed(100 * K + d)
             idx = torch.randperm(len(train), generator=g)[:K]
@@ -84,36 +91,41 @@ def eval_category(feat, k, draws):
             gp = pca_scores(good, mu, U)
             acc["pca_log"].append(auroc(gp, pca_scores(logi, mu, U)))
             acc["pca_str"].append(auroc(gp, pca_scores(stru, mu, U)))
-            sp = supp.cpu().numpy()
-            km = KMeans(n_clusters=min(k, len(sp)), n_init=3, random_state=d).fit(sp)
-            ref = np.mean([histogram(l2n(train[i]).cpu().numpy(), km) for i in idx.tolist()], 0)
-            gc = chd_scores(good, km, ref)
-            acc["chd_log"].append(auroc(gc, chd_scores(logi, km, ref)))
-            acc["chd_str"].append(auroc(gc, chd_scores(stru, km, ref)))
+            km = KMeans(n_clusters=min(k, len(supp)), n_init=3,
+                        random_state=d).fit(supp.cpu().numpy())
+            ref1 = np.mean([spatial_hist(l2n(train[i]).cpu().numpy(), km, 1)
+                            for i in idx.tolist()], 0)
+            gc = hist_scores(good, km, ref1, 1)
+            acc["chd_log"].append(auroc(gc, hist_scores(logi, km, ref1, 1)))
+            acc["chd_str"].append(auroc(gc, hist_scores(stru, km, ref1, 1)))
+            if G > 1:
+                refG = np.mean([spatial_hist(l2n(train[i]).cpu().numpy(), km, G)
+                                for i in idx.tolist()], 0)
+                gs = hist_scores(good, km, refG, G)
+                acc["schd_log"].append(auroc(gs, hist_scores(logi, km, refG, G)))
+                acc["schd_str"].append(auroc(gs, hist_scores(stru, km, refG, G)))
         res[K] = acc
     return res
 
 
-def summarize(all_res):
-    """all_res: {cat: per-K acc}. Aggregate mean/std over (cat,draw) per K."""
+def summarize(all_res, metrics):
     out = {}
     for K in SHOTS:
-        agg = {m: [] for m in ("pca_log", "chd_log", "pca_str", "chd_str")}
-        for cat, r in all_res.items():
-            for m in agg:
+        agg = {m: [] for m in metrics}
+        for r in all_res.values():
+            for m in metrics:
                 agg[m].extend(r[K][m])
         out[K] = {m: (float(np.nanmean(v)), float(np.nanstd(v))) for m, v in agg.items()}
     return out
 
 
-def print_summary(summ, tag=""):
-    print(f"\n==== CHD vs PCA on LOCO {tag} (image-AUROC, mean+/-std over cat x draw) ====")
-    print(f"{'K':>3}  {'PCA logical':>14} {'CHD logical':>14}   {'PCA struct':>14} {'CHD struct':>14}")
+def print_summary(summ, metrics, tag=""):
+    print("\n==== LOCO %s (image-AUROC, mean+/-std over cat x draw) ====" % tag)
+    print("%3s  %s" % ("K", "  ".join("%16s" % m for m in metrics)))
     for K in SHOTS:
         s = summ[K]
-        f = lambda t: f"{t[0]:.3f}+/-{t[1]:.3f}"
-        print(f"{K:>3}  {f(s['pca_log']):>14} {f(s['chd_log']):>14}   "
-              f"{f(s['pca_str']):>14} {f(s['chd_str']):>14}")
+        cells = "  ".join(("%.3f+/-%.3f" % (s[m][0], s[m][1])).rjust(16) for m in metrics)
+        print("%3d  %s" % (K, cells))
 
 
 def main():
@@ -121,8 +133,9 @@ def main():
     ap.add_argument("--data", default="data/mvtec_loco")
     ap.add_argument("--backbone", choices=["dinov2", "wrn50"], default="dinov2")
     ap.add_argument("--img_size", type=int, default=448)
-    ap.add_argument("--k", type=int, default=64)
+    ap.add_argument("--k", type=int, default=16)
     ap.add_argument("--draws", type=int, default=5)
+    ap.add_argument("--spatial", type=int, default=1, help="G for GxG spatial pyramid (>=2)")
     ap.add_argument("--sweep", action="store_true")
     ap.add_argument("--smoke", action="store_true")
     args = ap.parse_args()
@@ -130,12 +143,14 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     cats = LOCO_CATS[:1] if args.smoke else LOCO_CATS
     draws = 2 if args.smoke else args.draws
+    G = args.spatial
+    metrics = ["pca_log", "chd_log", "pca_str", "chd_str"] + (["schd_log", "schd_str"] if G > 1 else [])
     img_sizes = [224, 448] if args.sweep else [args.img_size]
     ks = [16, 32, 64, 128] if args.sweep else [args.k]
 
     sweep_out = {}
     for img_size in img_sizes:
-        print(f"\n### extracting features at img_size={img_size} ...")
+        print("\n### extracting features at img_size=%d ..." % img_size)
         extract = make_extractor(args.backbone, device)
         tfm = build_transform(img_size)
         feats = {}
@@ -145,18 +160,19 @@ def main():
                 print("MISSING:", cdir); continue
             feats[c] = extract_category(extract, tfm, cdir, device, args.smoke)
         for k in ks:
-            all_res = {c: eval_category(f, k, draws) for c, f in feats.items()}
-            summ = summarize(all_res)
-            print_summary(summ, tag=f"[img={img_size}, k={k}]")
-            sweep_out[f"img{img_size}_k{k}"] = {str(K): summ[K] for K in SHOTS}
+            all_res = {c: eval_category(f, k, draws, G) for c, f in feats.items()}
+            summ = summarize(all_res, metrics)
+            print_summary(summ, metrics, tag="[img=%d, k=%d, G=%d]" % (img_size, k, G))
+            sweep_out["img%d_k%d_G%d" % (img_size, k, G)] = {str(K): summ[K] for K in SHOTS}
 
-    path = os.path.join(OUT, "loco_sweep.json" if args.sweep else "loco_chd_single.json")
-    json.dump(sweep_out, open(path, "w"), indent=2)
-    print("\nSaved", path)
-    if args.sweep:
-        print("\nRobustness: CHD_logical at K=8 across configs ->")
-        for cfg, r in sweep_out.items():
-            print(f"  {cfg:16} CHD_log={r['8']['chd_log'][0]:.3f}  PCA_log={r['8']['pca_log'][0]:.3f}")
+    name = "loco_sweep.json" if args.sweep else ("loco_spatial.json" if G > 1 else "loco_chd_single.json")
+    json.dump(sweep_out, open(os.path.join(OUT, name), "w"), indent=2)
+    print("\nSaved", os.path.join(OUT, name))
+    print("\nK=8 across configs:")
+    for cfg, r in sweep_out.items():
+        r8 = r["8"]
+        extra = "  S-CHD=%.3f" % r8["schd_log"][0] if G > 1 else ""
+        print("  %-20s CHD=%.3f  PCA=%.3f%s" % (cfg, r8["chd_log"][0], r8["pca_log"][0], extra))
 
 
 if __name__ == "__main__":
