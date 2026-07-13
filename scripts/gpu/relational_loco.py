@@ -148,4 +148,16 @@ def main():
             all_res = {c: eval_category(f, k, draws) for c, f in feats.items()}
             summ = summarize(all_res)
             print_summary(summ, tag=f"[img={img_size}, k={k}]")
-         
+            sweep_out[f"img{img_size}_k{k}"] = {str(K): summ[K] for K in SHOTS}
+
+    path = os.path.join(OUT, "loco_sweep.json" if args.sweep else "loco_chd_single.json")
+    json.dump(sweep_out, open(path, "w"), indent=2)
+    print("\nSaved", path)
+    if args.sweep:
+        print("\nRobustness: CHD_logical at K=8 across configs ->")
+        for cfg, r in sweep_out.items():
+            print(f"  {cfg:16} CHD_log={r['8']['chd_log'][0]:.3f}  PCA_log={r['8']['pca_log'][0]:.3f}")
+
+
+if __name__ == "__main__":
+    main()
