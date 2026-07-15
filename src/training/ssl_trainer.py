@@ -8,7 +8,7 @@ from PIL import Image
 from tqdm import tqdm
 
 from src.models.backbone import Backbone
-from src.data.augmentations import ssl_pair_transform, CutPasteTransform
+from src.data.augmentations import ssl_pair_transform, CutPasteTransform, eval_transform
 from src.training.losses import nt_xent_loss
 from src.utils.config import SSLConfig
 
@@ -26,6 +26,7 @@ class SSLDataset(Dataset):
                                                   cfg.crop_scale_min,
                                                   cfg.crop_scale_max)
         self.cutpaste = CutPasteTransform(cfg.input_size)
+        self.clean_transform = eval_transform(cfg.input_size)
 
     def __len__(self):
         return len(self.paths)
@@ -36,12 +37,17 @@ class SSLDataset(Dataset):
         view1 = self.pair_transform(img)
         view2 = self.pair_transform(img)
 
-        # Auxiliary CutPaste: crop first, then paste (avoid label noise)
-        src_path = random.choice(self.paths)
-        src_img = Image.open(src_path).convert("RGB")
-        corrupt, cp_label = self.cutpaste(img, src_img)
+        # Auxiliary CutPaste: 50/50 clean vs corrupted (binary classification)
+        # Without this 50/50 split the classifier trivially predicts 1 for everything
+        if random.random() < 0.5:
+            src_path = random.choice(self.paths)
+            src_img = Image.open(src_path).convert("RGB")
+            aux_img, cp_label = self.cutpaste(img, src_img)  # label = 1
+        else:
+            aux_img = self.clean_transform(img)
+            cp_label = 0
 
-        return view1, view2, corrupt, torch.tensor(cp_label, dtype=torch.long)
+        return view1, view2, aux_img, torch.tensor(cp_label, dtype=torch.long)
 
 
 def collect_image_paths(data_root: str, categories: list) -> list:
@@ -53,8 +59,11 @@ def collect_image_paths(data_root: str, categories: list) -> list:
     return paths
 
 
-def train_ssl(cfg: SSLConfig, data_root: str, backbone_save_path: str):
+def train_ssl(cfg: SSLConfig, image_paths: list, backbone_save_path: str):
     """SSL fine-tuning of WideResNet-50 backbone.
+
+    image_paths: pre-collected normal images from meta-train categories only
+      (caller is responsible for excluding meta-test categories to avoid leakage)
 
     Stage: unfreeze layer3 + projection_head + cutpaste_head only.
     Trains with NT-Xent on local-crop positive pairs + auxiliary CutPaste BCE.
@@ -70,14 +79,7 @@ def train_ssl(cfg: SSLConfig, data_root: str, backbone_save_path: str):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = Backbone(ssl_mode=True).to(device)
 
-    paths = collect_image_paths(data_root, cfg.exclude_categories.__class__.__mro__
-                                 and [c for c in cfg.exclude_categories])
-    # exclude_categories contains meta-test categories to avoid data leakage
-    all_paths = collect_image_paths(data_root,
-                                     [])  # filled by caller via cfg.exclude_categories
-    # Caller must set cfg.exclude_categories to meta-test category list before calling
-
-    dataset = SSLDataset(all_paths, cfg)
+    dataset = SSLDataset(image_paths, cfg)
     loader = DataLoader(dataset, batch_size=cfg.batch_size,
                         shuffle=True, num_workers=4, pin_memory=True,
                         drop_last=True)

@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import torch; print\\('torch', torch.__version__\\)\")",
+      "Bash(python -c \"import anomalib; print\\('anomalib', anomalib.__version__\\)\")",
+      "Bash(python -c \"import open_clip; print\\('open_clip ok'\\)\")",
+      "Bash(python -c \"import clip; print\\('openai-clip ok'\\)\")",
+      "Bash(python -c \"import transformers; print\\('transformers', transformers.__version__\\)\")",
+      "Bash(python -c \"import FrEIA; print\\('FrEIA ok'\\)\")",
+      "Bash(python -c \"import nflows; print\\('nflows ok'\\)\")",
+      "Bash(python -c \"from torchvision.models import wide_resnet50_2; print\\('wrn50 ok'\\)\")",
+      "Bash(python -c \"from transformers import CLIPModel, CLIPProcessor; print\\('HF CLIP ok'\\)\")",
+      "Bash(pip install *)"
+    ]
+  }
+}

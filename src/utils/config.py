@@ -32,10 +32,22 @@ class SSLConfig:
 
 
 @dataclass
+class DomainEncoderConfig:
+    seed: int = 42
+    epochs: int = 30
+    batch_size: int = 64
+    lr: float = 1e-3
+    weight_decay: float = 1e-4
+    gap_dim: int = 1024         # layer3 GAP output dim
+    embed_dim: int = 256        # domain prototype dimension
+    checkpoint_dir: str = "checkpoints/domain_encoder"
+    backbone: BackboneConfig = field(default_factory=BackboneConfig)
+
+
+@dataclass
 class TaskEncoderConfig:
-    input_dim: int = 3072   # 2 * (512 + 1024) after mean+var concat
-    hidden_dim: int = 512
-    embed_dim: int = 256
+    gap_dim: int = 1024    # layer3 GAP → domain_embed_net input
+    embed_dim: int = 256   # domain prototype / FiLM conditioning dim
 
 
 @dataclass
@@ -75,11 +87,14 @@ class MetaConfig:
     k_support_choices: List[int] = field(default_factory=lambda: [1, 2, 5])
     n_query: int = 8            # query images per episode (50% normal, 50% synthetic)
     # BCE loss: pos_weight = (1-r)/r where r≈2.5% (5% anomalous pixels × 50% anomalous images)
-    pos_weight: float = 39.0
+    pos_weight: float = 13.0   # measured: mean_synthetic_mask≈15%, r=7.5% → (1-r)/r≈12.4
     pixel_bce_weight: float = 1.0
     image_bce_weight: float = 0.5
     checkpoint_dir: str = "checkpoints/meta"
     checkpoint_every: int = 5_000
+    # Paths to pre-trained stage checkpoints (populated by meta_train.py script)
+    ssl_checkpoint: Optional[str] = None
+    domain_encoder_checkpoint: Optional[str] = None
     # Model selection: always report final checkpoint (episode n_episodes)
     # Val category used for sanity monitoring only, never for checkpoint selection
     val_categories: List[str] = field(default_factory=lambda: ["hazelnut", "leather", "wood"])
@@ -129,7 +144,7 @@ class EvalConfig:
     # Image-level score: max of smoothed probability map
     aupro_fpr_limit: float = 0.3
     checkpoint_path: str = ""
-    data_root: str = "data/mvtec"
+    data_root: str = "data/mvtec/mvtec_anomaly_detection"
     output_dir: str = "outputs/eval"
     run_baselines: bool = True
     model: ModelConfig = field(default_factory=ModelConfig)

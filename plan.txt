@@ -1,0 +1,322 @@
+# Implementation Plan v5 — Unsupervised Few-shot Anomaly Detection
+
+**Local-preserving SSL + Task-aware Meta-learning**
+
+> Changes from v4: applied final `pos_weight` consistency fix; integrated advisor feedback from the June 11 meeting (MVTec-only scope, episode-count justification, phase-0 real-data inspection, method naming, expanded baselines); reconciled the task encoder and the "task-aware" mechanism into a single Prototypical-Networks-style design. Two items remain **pending advisor confirmation** and are flagged inline.
+
+---
+
+## Context
+
+Implementing the research paper from scratch. Clean slate at `D:\Research\AnomalyDetection`. Three coupled stages: SSL backbone (frozen after stage 1) → domain-prototype encoder → FiLM-conditioned detector. Single benchmark: **MVTec AD only** (advisor instruction — the CIFAR and time-series benchmarks are removed/descoped; see below).
+
+---
+
+## ⚠ Pending advisor confirmation (resolve before coding 3.2 / 3.3)
+
+These two decisions change what `task_encoder.py` and `full_model.py` are. v5 adopts the reconciled design below as the working assumption, but it must be ratified.
+
+1. **Domain-prototype encoder (Section 3.2).** Reconciled choice: an embedding head trained with a *category-discrimination* objective on meta-train normal images (advisor's "classify the 15 categories, take features, average per domain"), with the domain prototype `z` computed as the **mean of support-set image embeddings at inference** (so a genuinely unseen test category gets its own fresh prototype). This is the Prototypical Networks mechanism (Snell et al., 2017) applied to the support set — it satisfies the advisor's framing *and* preserves the leave-categories-out generalization claim. Open sub-question to settle: is the embedding trained purely by category classification, or also by the contrastive SSL? Proposed answer to bring him: two heads on the frozen backbone — SSL patch features for scoring, a category-discrimination head for the domain embedding.
+
+2. **"Task-aware" = soft routing via FiLM (Section 3.3).** Reconciled choice: keep FiLM, but reframe it as *soft routing* — `z` identifies the task and conditions one shared detector, rather than hard-routing to a per-domain model (which cannot exist for unseen categories and is untrainable in few-shot). Re-narrate 3.3 as **"identify the task, then adapt the detector"** to match the advisor's mental model (his recorded words, 5:47–5:54: the model detects "which task this is… or which task is closest to it"). Expose the nearest meta-train prototype to `z` per episode as an analysis readout — this *is* his "or whichever is closest," made visible without gating anything.
+
+---
+
+## Architecture Overview
+
+```
+[Input Image 224×224]
+      │
+   Backbone: WideResNet-50 (ImageNet weights=WideResNet50_2_Weights.IMAGENET1K_V1)
+   SSL fine-tuned on meta-train normal images; frozen before meta-training
+   Extracts: layer2 → [B,512,28,28]   layer3 → [B,1024,14,14]
+      │
+      ├──────────────► Patch features (spatial)  ──► used for prototype bank P + scoring
+      │
+      └──► Domain-embedding head (category-discrimination trained) ──► per-image embedding
+      │
+   ┌──────────────────────────────────────────────────────────┐
+   │  Support Set S (K normal images, K ∈ {1,2,5})             │
+   │  domain-embedding head(S) → mean over K = domain prototype │
+   │  z ∈ ℝ^256   (optional + variance term; unbiased=False)    │
+   │  backbone patch features(S) → prototype bank P             │
+   └──────────────────────────────────────────────────────────┘
+      │  z (task identity / conditioning signal)
+      ▼
+   FiLM-conditioned Detector (3 conv blocks, GroupNorm(32), no BN)
+   — both support AND query patch features pass through with the same z —
+   "identify task (z) → adapt detector (FiLM γ/β)"
+      │
+      ▼
+   logit_map = softplus(â) · min_dist_to_P + b   (chunked cdist, no OOM)
+   Bilinear upsample to [B,224,224]
+   BCEWithLogitsLoss(logit_map, mask)  pos_weight ≈ 39  (r ≈ 2.5% positive)
+   Gaussian smooth (kernel=11, σ=4) ONLY at inference
+   Image-level score = max(sigmoid(smoothed_map)) at eval
+   Analysis readout: nearest meta-train prototype to z  ("closest known task")
+```
+
+---
+
+## Design Decisions & Rationale
+
+| Issue | Decision | Reason |
+|---|---|---|
+| Domain encoder (3.2) | Category-discrimination-trained embedding; `z` = support-set mean (ProtoNet) | Advisor's "average per domain" computed on support set → works for unseen categories |
+| Task-aware (3.3) | Soft routing: `z` conditions one shared detector via FiLM | Hard per-domain routing fails on unseen categories and is untrainable few-shot |
+| Task-identity readout | Report nearest meta-train prototype per episode | Advisor's "or whichever is closest"; analysis artifact, not a gate |
+| SSL augmentation set | crop+flip+color+blur ONLY for positive pairs; no noise/erasing/elastic | Noise/erasing in positive pairs trains invariance to defects — inverts the SSL claim |
+| Defect supervision in SSL | Auxiliary CutPaste-style binary head (clean vs corrupted); crop first, then paste into the crop | Preserves local-defect discrimination; avoids label noise from crops missing the patch |
+| Prototype bank gradients | Support path: `no_grad()` + detached bank; gradient flows only through query | Detector learns from query; support shapes geometry via `z` only |
+| Episode batching | Sequential forward passes + gradient accumulation over 4 episodes | Avoids per-sample FiLM indexing; FiLM broadcast `[1,C,1,1]` correct per pass |
+| FiLM `a` enforcement | `a = softplus(â)`, `â` init 0.541 → `a≈1.0` | Prevents negative `a` flipping the score ranking |
+| Calibration vs metrics | `(a,b)` do NOT change AUROC/AUPRO (rank-invariant); affect BCE gradients + F1 only | Ablations must test feature geometry, not score calibration |
+| BCE imbalance | `pos_weight = cfg.pos_weight` (constant ≈ 39); never from live batch | Live batch r=0 → div-by-zero; r=1 → image BCE meaningless |
+| `pos_weight` value | ≈ 39 = (1−r)/r, r ≈ 2.5% (≈5% anomalous pixels × 50% anomalous-image fraction) | Consistent everywhere in the document |
+| Query composition | 50/50 normal + synthetic anomalies per query batch | All-anomalous query → image-level BCE degenerates |
+| Meta-training K | Sample K ~ Uniform{1,2,5} per episode | Encoder sees K=1 during training, matching 1-shot eval |
+| Model selection | Report final checkpoint (episode 50k); val category for monitoring only | Best-on-test-fold = leakage; rule fixed before training |
+| Gaussian smooth | Eval/viz only — NOT in training loss path | Smoothing during training blurs the supervision signal |
+| Image-level score | eval: `max(sigmoid(smooth(upsampled logit)))`; train: `max(pre-smooth logit)` | Eval benefits from smoothing; training needs sharp gradient — asymmetry intentional |
+| AUPRO mask resolution | Upsample score map to original mask resolution per image (do not downsample mask) | Downsampling masks can erase smallest MVTec defects |
+| Input resolution | Resize 256 → CenterCrop 224 | MVTec convention; pins layer2→28×28, layer3→14×14 |
+| SSL batch size | 256 (local crops ≈ 96×96) | NT-Xent quality is batch-size dependent; may need grad checkpointing on 1 GPU |
+| CIFAR benchmark | **Removed** | Advisor: MVTec AD only |
+| Time-series benchmark | **Descoped** → "future work"; update proposal text | Requires separate architecture |
+| PatchCore ablation | `use_film_head=False` → spatial backbone features (layer2↑+layer3 at 28×28) straight to bank — no GAP | GAP collapses the spatial map, kills AUPRO comparability |
+| `GaussianNoise` transform | Custom 2-line transform | Compatibility with torchvision < 0.20 |
+
+---
+
+## Cross-Validation Folds (exact, stratified)
+
+MVTec textures: carpet, grid, leather, tile, wood (5). Objects (10): bottle, cable, capsule, hazelnut, metal_nut, pill, screw, toothbrush, transistor, zipper. Three folds of 5, texture distribution 2/1/2:
+
+- **Fold A (test):** bottle, carpet, grid, screw, zipper — 2 textures + 3 objects
+- **Fold B (test):** capsule, hazelnut, leather, metal_nut, pill — 1 texture + 4 objects
+- **Fold C (test):** cable, tile, toothbrush, transistor, wood — 2 textures + 3 objects
+- Meta-train for each fold = the remaining 10 categories
+- **Validation (model-selection monitoring only):** hold out 1 meta-train category per fold (e.g. Fold A val = hazelnut), evaluate on synthetic anomalies. Episodes sample from the **9** remaining categories; the val category never appears in training episodes. Final checkpoint is reported regardless of val — val is for sanity monitoring, not selection.
+
+Note: transistor (structural bent-lead anomalies, Fold C) is the expected hard case. CutPaste/Perlin cover textural anomalies well; patch-shuffle partially covers structural ones. Flagged as a known limitation.
+
+---
+
+## Episodic Task Count — justification (advisor flagged "tens of thousands")
+
+The 50k figure must be *derived*, not asserted. Per fold, episodes draw from 9 meta-train categories; each episode samples a category, then a support set of K and a query set from that category's normal pool plus on-the-fly synthetic corruptions. The number of distinct (category, support-combination, query-draw, corruption-type) episodes is combinatorially large well before repetition matters: with ~200+ normal images per category, `C(200, K)` support sets alone vastly exceed 50k for K ≥ 2, before query and corruption variation. 50k episodes is therefore a *training-budget* choice (≈ AdamW steps under grad-accum 4), not a claim about the size of the task space. **Action:** locate and cite the source paper the advisor referenced for the sampling-with-replacement scheme; state the budget and the task-space size separately in the paper.
+
+---
+
+## File Structure
+
+```
+D:\Research\AnomalyDetection\
+├── src/
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── backbone.py            # WRN-50 feature extractor + SSL projection + category head
+│   │   ├── film.py                # FiLM: softplus(â)·x + β, broadcast within episode
+│   │   ├── domain_encoder.py      # (was task_encoder) category-disc head; z = support mean
+│   │   ├── film_head.py           # 3-block FiLM conv detector; GroupNorm(32); toggleable
+│   │   └── full_model.py          # Integrator; ablation toggles; nearest-prototype readout
+│   ├── data/
+│   │   ├── __init__.py
+│   │   ├── mvtec.py               # MVTec AD loader; fold param selects train/test split
+│   │   ├── synthetic_anomaly.py   # CutPaste + Perlin + patch-shuffle; numpy Perlin (~30 lines)
+│   │   ├── episode_sampler.py     # Episodic sampler; fold-aware; excludes val category
+│   │   └── augmentations.py       # SSL positive-pair augs + CutPaste aux corruptions (separate)
+│   ├── training/
+│   │   ├── __init__.py
+│   │   ├── ssl_trainer.py         # NT-Xent on positive pairs + auxiliary CutPaste cls head
+│   │   ├── meta_trainer.py        # Episodic meta-training; sequential episodes + grad accum
+│   │   └── losses.py              # NT-Xent(τ=0.07); BCEWithLogitsLoss(pos_weight)
+│   ├── evaluation/
+│   │   ├── __init__.py
+│   │   ├── metrics.py             # AUROC, AUPRO(FPR≤0.3), F1; multi-draw averaging
+│   │   └── visualize.py           # Heatmap overlay; Gaussian smooth only here
+│   └── utils/
+│       ├── __init__.py
+│       └── config.py              # Dataclass configs with seed field; all params explicit
+├── configs/
+│   ├── ssl_pretrain.yaml
+│   ├── meta_train.yaml            # fold, n_episodes=50k, grad_accum=4, seed
+│   └── ablations/
+│       ├── patchcore_baseline.yaml
+│       ├── film_constant_z.yaml
+│       ├── no_ssl_finetune.yaml
+│       └── no_local_crop.yaml
+├── scripts/
+│   ├── inspect_data.py            # Phase-0: download check + real-data inspection (NEW)
+│   ├── pretrain_ssl.py
+│   ├── meta_train.py
+│   └── evaluate.py                # Multi-draw eval; runs baselines via anomalib
+└── requirements.txt
+```
+
+(CIFAR loader removed. `task_encoder.py` renamed `domain_encoder.py` to reflect the reconciled role.)
+
+---
+
+## Phase 0 — Real-data inspection (advisor's top action item)
+
+Before any metric code, `scripts/inspect_data.py` must download MVTec AD and verify the assumptions this plan hard-codes:
+- **Mask resolution per category** (700–1024px) — the AUPRO upsampling logic depends on it.
+- **Actual anomalous-pixel fraction** — confirms or corrects the `pos_weight ≈ 39` constant; recompute `r` from real masks and update the config.
+- **Defect types per category** — confirms the transistor/structural expectation and the synthetic-corruption coverage.
+- Print per-category image counts, defect-type lists, and a montage of normal + defective + mask triplets.
+
+---
+
+## Ablation Toggles in `full_model.py`
+
+Four flags in `ModelConfig`:
+- `use_film_head: bool = True` — if False, use **spatial** backbone features (layer2↑+layer3 at 28×28) directly as the prototype bank; **no GAP** (GAP destroys spatial scoring and AUPRO comparability). This is the internal PatchCore-equivalent baseline.
+- `use_domain_encoder: bool = True` — if False, pass `z = zeros` to the FiLM head (tests the head without task awareness).
+- `ssl_finetuned: bool = True` — selects backbone checkpoint (pure ImageNet vs SSL-tuned).
+- `local_crop_ssl: bool = True` — selects SSL checkpoint (local-crop vs standard SimCLR crops).
+
+These define the four ablation rows. Run the PatchCore-equivalent toggle **first**, before any training (pure ImageNet backbone needs none), to validate the data/eval pipeline end-to-end and establish the number everything must beat.
+
+---
+
+## Reproducibility Requirements
+
+Every config dataclass has a `seed: int`. All runs:
+1. `torch.manual_seed`; `np.random.seed`; `random.seed`.
+2. Support-draw seeds in `evaluate.py` deterministic per `(category, draw_idx, seed)`.
+3. Anomalib baselines run under the identical fold split + support-draw seeds.
+4. Output dir `{model}_{fold}_{seed}_{timestamp}/`.
+5. Config saved as YAML alongside every checkpoint.
+6. Pinned: `anomalib==1.1.0`, `torch==2.2.0`/`torchvision==0.17.0` (or compatible CUDA pair).
+7. `weights=WideResNet50_2_Weights.IMAGENET1K_V1` (not deprecated `pretrained=True`).
+
+---
+
+## Implementation Details
+
+### `src/models/backbone.py`
+- `wide_resnet50_2(weights=WideResNet50_2_Weights.IMAGENET1K_V1)`; hooks on layer2 `[B,512,28,28]`, layer3 `[B,1024,14,14]` at 224.
+- SSL stage: unfreeze layer3 only + heads; all else frozen. Frozen entirely before meta-training.
+- Projection head (contrastive): `Linear(1024,512)→ReLU→Linear(512,128)` on layer3 GAP; discarded post-SSL.
+- Auxiliary CutPaste head: `Linear(1024,2)`; discarded post-SSL.
+- **Domain-embedding head** (reconciled): `Linear(1024,256)` (or small MLP) on layer3 GAP, trained with a category-discrimination cross-entropy over the 9 meta-train categories on normal images; the 256-d penultimate embedding is what gets averaged for `z`. *Kept after SSL.* (Pending: confirm this head is trained in the SSL stage vs a separate stage.)
+
+### `src/models/domain_encoder.py` (reconciled — replaces mean+var task encoder)
+- Input: per-image domain embeddings of the K support images `[K, 256]`.
+- `z = mean over K` `[256]` (ProtoNet domain prototype). K=1 → the single embedding (no NaN).
+- Optional second-order term: concat `var(dim=0, unbiased=False)` `[256]` → `[512]` → `Linear(512,256)`. With `unbiased=False`, K=1 variance is 0 (not NaN). Keep behind a config flag; default off pending ablation.
+- Maintain a bank of the 9 meta-train domain prototypes (mean embedding per training category) for the nearest-task readout.
+
+### `src/data/augmentations.py`
+Positive-pair (SSL contrastive — appearance/geometry only):
+- `RandomResizedCrop(224, scale=(0.1,0.4))`, `RandomHorizontalFlip(0.5)`, `ColorJitter(0.4,0.4,0.2,0.1, p=0.8)`, `RandomGrayscale(0.2)`, `GaussianBlur(23, p=0.5)`.
+- **Excluded:** GaussianNoise, RandomErasing, ElasticTransform (would train defect blindness).
+
+CutPaste corruptions (aux head only — separate pipeline):
+- **Order: crop first, then paste into the crop** (paste-then-crop → many crops miss the patch → label noise).
+- Cut 10–30% area patch, paste with ±45° rotation into the cropped image; label by intersection of crop and paste region. 1:1 clean:corrupted per SSL batch.
+
+### `src/data/synthetic_anomaly.py`
+Three corruption types, randomly selected per query sample (meta-train only, query set only, never support):
+1. **CutPaste** — patch from a different image, random scale+rotation; mask = pasted bbox.
+2. **Perlin noise blend** — ~30-line numpy Perlin generator (no pip dep); smooth-threshold blend; mask = blended region.
+3. **Patch shuffle** — shuffle a contiguous block of non-overlapping patches; mask = shuffled region (targets transistor-type structural defects).
+
+### `src/models/film.py`
+```
+gamma = Linear(256, C)(z).view(B, C, 1, 1)
+beta  = Linear(256, C)(z).view(B, C, 1, 1)
+return gamma * x + beta
+# z is [1,256] within a single episode → broadcast over spatial dims.
+# Grouped episode batching would require z [B,256] with B = within-episode batch.
+```
+
+### `src/models/film_head.py`
+- Input: upsample layer3 → 28×28, concat layer2 → `[B,1536,28,28]`.
+- Block1 `Conv2d(1536,512,3,pad=1)→GN(32)→ReLU→FiLM(z,512)`
+- Block2 `Conv2d(512,256,3,pad=1)→GN(32)→ReLU→FiLM(z,256)`
+- Block3 `Conv2d(256,128,3,pad=1)→GN(32)→ReLU→FiLM(z,128)`
+- Output `[B,128,28,28]`. Both support and query pass through with the same `z`.
+
+### `src/models/full_model.py`
+Training forward:
+1. `with torch.no_grad(): support_feat = film_head(backbone(support), z)` — detached bank.
+2. `P = support_feat.flatten(2).permute(0,2,1).reshape(-1,128)` — `[K·784,128]`.
+3. `query_feat = film_head(backbone(query), z)` — with grad.
+4. Chunked min-dist to `P` (iterate query positions in chunks of 256 → no OOM).
+5. `logit_map = softplus(â)*dist_map + b` — `[B,28,28]`, raw logits.
+6. Bilinear upsample → `[B,1,224,224]`; return logits (no sigmoid) for BCEWithLogitsLoss.
+Inference: steps 1–6, then `sigmoid` → Gaussian smooth (k=11,σ=4) → `image_score = max`. Also emit nearest meta-train prototype to `z`.
+
+### `src/training/losses.py`
+- NT-Xent: τ=0.07, batch 256.
+- Pixel meta-loss: `BCEWithLogitsLoss(logits, masks, pos_weight=torch.tensor(cfg.pos_weight))` — `pos_weight` is a config constant (≈39, recomputed from Phase-0 real masks), never from the live batch.
+- Image-level: `BCEWithLogitsLoss(image_logits, image_labels)`.
+- Combined: `loss = pixel_bce + 0.5 * image_bce`.
+
+### `src/training/ssl_trainer.py`
+- ImageNet init; fine-tune with local-patch NT-Xent on meta-train normals only (exclude meta-test categories); unfreeze layer3 + heads.
+- Auxiliary CutPaste classification head trained jointly.
+- AdamW lr 3e-4, cosine decay, 50 epochs.
+
+### `src/training/meta_trainer.py`
+- Sequential episodes, gradient accumulation (4 → `.step()`).
+- K ~ Uniform{1,2,5}; episodes sample from the 9 meta-train categories (val excluded).
+- Query = 50% normal + 50% synthetic; `pos_weight` = config constant.
+- Backprop through domain encoder + film_head + `(â,b)` only; backbone frozen.
+- AdamW lr 3e-4, cosine decay over 50k episodes; checkpoint every 5k with config YAML.
+- Model-selection rule (fixed before training): report episode-50k checkpoint; val category for monitoring only.
+
+### `src/evaluation/metrics.py`
+- `compute_aupro(score_map, gt_mask_path, fpr_limit=0.3)`: load GT at original resolution; bilinear-upsample score map to GT resolution per image; assert no GT connected component is erased post-resize; trapezoidal integration to FPR=0.3.
+- `compute_image_auroc`, `compute_f1_at_best_threshold` — sklearn wrappers.
+
+### `scripts/evaluate.py`
+- Per (fold, category): 10 deterministically-seeded random support draws → mean ± std for AUROC/AUPRO/F1.
+- Baselines under the identical split + support draws via `anomalib==1.1.0`: **PatchCore, WinCLIP, FastFlow, AnomalyCLIP** (four, to match the proposal — FastFlow/AnomalyCLIP added; drop explicitly with a one-line note if compute-limited). Never quote baseline papers' full-data numbers.
+
+---
+
+## Phased Execution Order
+
+1. `requirements.txt` — torch==2.2.0, torchvision==0.17.0, timm, scikit-learn, scipy, anomalib==1.1.0, matplotlib, pyyaml, tqdm.
+2. `scripts/inspect_data.py` — Phase-0 data download + inspection; recompute `r`/`pos_weight`.
+3. `src/utils/config.py` — dataclasses with `seed` first.
+4. `src/models/` — backbone → film → domain_encoder → film_head → full_model (with toggles).
+5. `src/data/` — augmentations → synthetic_anomaly → mvtec → episode_sampler.
+6. `src/training/` — losses → ssl_trainer → meta_trainer.
+7. `src/evaluation/` — metrics → visualize.
+8. `configs/` + `scripts/`.
+9. **Run PatchCore-equivalent ablation (no training)** — validate pipeline, establish baseline.
+10. SSL pretrain → meta-train → full multi-draw eval.
+
+---
+
+## Verification Plan
+
+1. Shapes: `full_model.forward(support[K=1], query[B=2])` — confirm shapes; no NaN in domain encoder at K=1.
+2. SSL: NT-Xent < 2.0 within 5 epochs at BS=256; aux CutPaste acc > 80% by epoch 10.
+3. Synthetic anomalies: visually inspect all 3 types; masks non-trivial.
+4. BCE balance: print positive-pixel ratio; confirm `r` and `pos_weight` from config; loss must not fall only via negatives.
+5. PatchCore-equivalent toggle: establishes internal baseline before claiming FiLM/encoder contribution.
+6. Full eval: mean AUROC across 3 folds, 10 draws; compare to the four anomalib baselines under the same protocol.
+7. Anomaly maps: overlays localize defects, not random.
+8. Transistor: flag expected lower performance; limitation section.
+9. Nearest-task readout: confirm it routes a held-out-category episode to a sensible closest prototype.
+
+---
+
+## Method Name
+
+Working title placeholder for the paper (advisor asked for a catchy handle): e.g. **PROTO-FiLM** or **TAMA** (Task-Aware Meta-Adaptation). Settle one before the draft — needed for the abstract, figures, and results tables.
+
+---
+
+## Known Limitations (flag in paper)
+
+- **Synthetic-to-real gap:** patch-shuffle partially covers structural anomalies; logical anomalies (transistor bent leads) remain hard.
+- **Unseen-category routing:** nearest-prototype matching can only map a novel defect to the closest *seen* task — tested for graceful degradation; this is the inherent weak point of the routing framing (advisor's own "or whichever is closest").
+- **Time-series benchmark:** descoped; proposal text to be updated.
+- **(a,b) calibration:** does not improve AUROC/AUPRO (rank-invariant); contributes to gradient quality and F1 threshold only.
+- **SSL "local-preserving" contribution lives in layer3 only** (layer2 stays pure ImageNet); unfreezing layer2 is the first knob if SSL gains are weak.

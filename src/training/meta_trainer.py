@@ -11,7 +11,8 @@ from src.utils.config import MetaConfig
 
 
 def train_meta(cfg: MetaConfig, data_root: str,
-               backbone_checkpoint: str | None = None):
+               backbone_checkpoint: str | None = None,
+               domain_encoder_checkpoint: str | None = None):
     """Episodic meta-training loop.
 
     Model selection rule (stated before training):
@@ -47,12 +48,22 @@ def train_meta(cfg: MetaConfig, data_root: str,
         model.backbone.layer3.load_state_dict(ckpt["layer3"])
         print(f"Loaded SSL backbone from {backbone_checkpoint}")
 
+    # Load domain encoder (Stage 2) weights into task encoder embed_net
+    if domain_encoder_checkpoint and model.task_encoder:
+        de_ckpt = torch.load(domain_encoder_checkpoint, map_location=device,
+                             weights_only=False)
+        model.task_encoder.embed_net.load_state_dict(de_ckpt["embed_net"])
+        print(f"Loaded domain encoder from {domain_encoder_checkpoint}")
+
     # Backbone always frozen during meta-training
     model.backbone._freeze_for_meta()
 
-    trainable = (list(model.task_encoder.parameters()) if model.task_encoder else [] +
-                 list(model.film_head.parameters()) if model.film_head else [] +
-                 [model._a, model._b])
+    trainable: list = []
+    if model.task_encoder:
+        trainable += list(model.task_encoder.parameters())
+    if model.film_head:
+        trainable += list(model.film_head.parameters())
+    trainable += [model._a, model._b]
     optimizer = torch.optim.AdamW(trainable, lr=cfg.lr,
                                    weight_decay=cfg.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(

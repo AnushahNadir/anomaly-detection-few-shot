@@ -7,9 +7,11 @@ weight_decay: 1.0e-4
 k_support_choices: [1, 2, 5]   # sampled per episode; K=1 during training → matches 1-shot eval
 n_query: 8               # query images per episode (50% normal, 50% synthetic)
 
-# BCE pos_weight = (1-r)/r where r ≈ 2.5% (5% anomalous pixels × 50% anomalous-image fraction)
+# BCE pos_weight = (1-r)/r where r = mean_synthetic_mask_frac × 0.5 (50% anomalous query)
+# Measured from actual synthetic generator: mean_mask=15.0% → r=7.5% → pos_weight=12.4
+# Rounded up slightly for safety (under-weighting anomalies is worse than over-weighting)
 # CONSTANT — never computed from live batch (r=0 → div-by-zero when all-normal queries)
-pos_weight: 39.0
+pos_weight: 13.0
 pixel_bce_weight: 1.0
 image_bce_weight: 0.5
 
@@ -33,9 +35,8 @@ model:
   b_init: 0.0
 
   task_encoder:
-    input_dim: 3072    # 2 * (512+1024) after mean+var concat
-    hidden_dim: 512
-    embed_dim: 256
+    gap_dim: 1024      # layer3 GAP output dim
+    embed_dim: 256     # domain prototype / FiLM conditioning dim
 
   film_head:
     in_channels: 1536
